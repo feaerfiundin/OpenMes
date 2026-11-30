@@ -344,6 +344,7 @@ class AppServiceProvider extends ServiceProvider
             'tr' => 'Türkçe',
             'de' => 'Deutsch',
             'vi' => 'Tiếng Việt',
+            'it' => 'Italiano',
         ];
     }
 }

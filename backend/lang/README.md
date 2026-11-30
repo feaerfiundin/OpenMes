@@ -26,3 +26,4 @@ Values are translations. If a key is missing, Laravel falls back to the key itse
 
 - `en.json` — English (default)
 - `pl.json` — Polski (Polish)
+- `it.json` — Italiano (Italian), with `it/*.php` for validation, auth, pagination and password messages

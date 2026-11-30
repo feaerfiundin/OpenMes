@@ -94,6 +94,7 @@ return [
         'tr' => 'Türkçe',
         'de' => 'Deutsch',
         'vi' => 'Tiếng Việt',
+        'it' => 'Italiano',
     ],
 
     'faker_locale' => env('APP_FAKER_LOCALE', 'en_US'),
