@@ -27,6 +27,7 @@ const LOCALE_LABELS: Record<AppLocale, string> = {
   de: 'Deutsch',
   tr: 'Türkçe',
   vi: 'Tiếng Việt',
+  it: 'Italiano',
 };
 
 const THEMES: ThemePreference[] = ['system', 'light', 'dark'];

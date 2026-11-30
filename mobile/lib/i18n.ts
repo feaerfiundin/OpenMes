@@ -7,10 +7,11 @@ import pl from '@/lang/pl.json';
 import de from '@/lang/de.json';
 import tr from '@/lang/tr.json';
 import vi from '@/lang/vi.json';
+import it from '@/lang/it.json';
 
-export type AppLocale = 'en' | 'pl' | 'de' | 'tr' | 'vi';
+export type AppLocale = 'en' | 'pl' | 'de' | 'tr' | 'vi' | 'it';
 
-export const SUPPORTED_LOCALES: AppLocale[] = ['en', 'pl', 'de', 'tr', 'vi'];
+export const SUPPORTED_LOCALES: AppLocale[] = ['en', 'pl', 'de', 'tr', 'vi', 'it'];
 
 export function detectDeviceLocale(): AppLocale {
   const locales = Localization.getLocales();
@@ -27,6 +28,7 @@ i18n
       de: { translation: de },
       tr: { translation: tr },
       vi: { translation: vi },
+      it: { translation: it },
     },
     lng: detectDeviceLocale(),
     fallbackLng: 'en',
