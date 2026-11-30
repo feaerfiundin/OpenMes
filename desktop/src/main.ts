@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
+import { locale, t, translateDocument } from "./i18n";
 
 // Okno "settings" pokazuje panel od razu; okno "main" pokazuje splash i po
 // starcie serwera przełącza się na UI OpenMES - panel widzi tylko przy błędzie.
@@ -86,24 +87,24 @@ async function refreshStatus() {
 
   badge.className = "badge " + (ready ? "running" : s.running ? "starting" : "stopped");
   badge.textContent = ready
-    ? "Działa" + (s.pid ? ` (PID ${s.pid})` : "")
+    ? t("Running") + (s.pid ? ` (PID ${s.pid})` : "")
     : s.running
-      ? "Uruchamianie…"
-      : "Zatrzymany";
+      ? t("Starting…")
+      : t("Stopped");
 
   btnStart.disabled = s.running;
   btnStop.disabled = !s.running;
   btnOpen.disabled = !ready;
 
   if (s.running) {
-    const items = [`<a href="${s.url}" target="_blank">${s.url}</a> (ten komputer)`];
+    const items = [`<a href="${s.url}" target="_blank">${s.url}</a> ${t("(this computer)")}`];
     if (s.lan_enabled) {
       if (s.lan_urls.length) {
         for (const u of s.lan_urls) {
-          items.push(`<a href="${u}" target="_blank">${u}</a> (sieć lokalna - telefony/tablety)`);
+          items.push(`<a href="${u}" target="_blank">${u}</a> ${t("(local network - phones/tablets)")}`);
         }
       } else {
-        items.push("Sieć lokalna włączona, ale nie wykryto adresu IP.");
+        items.push(t("Local network enabled, but no IP address was detected."));
       }
     }
     urls.innerHTML = items.map((i) => `<div>${i}</div>`).join("");
@@ -121,7 +122,7 @@ btnStart.addEventListener("click", async () => {
   try {
     await invoke("save_config", { config: readForm() });
     await invoke("start_server");
-    showMessage("Serwer uruchomiony.");
+    showMessage(t("Server started."));
   } catch (e) {
     showMessage(String(e), true);
   }
@@ -130,7 +131,7 @@ btnStart.addEventListener("click", async () => {
 
 btnStop.addEventListener("click", async () => {
   await invoke("stop_server");
-  showMessage("Serwer zatrzymany.");
+  showMessage(t("Server stopped."));
   refreshStatus();
 });
 
@@ -143,12 +144,12 @@ btnOpen.addEventListener("click", async () => {
 });
 
 btnMigrate.addEventListener("click", async () => {
-  showMessage("Trwa przygotowanie bazy…");
+  showMessage(t("Preparing the database…"));
   btnMigrate.disabled = true;
   try {
     await invoke("save_config", { config: readForm() });
     const out = await invoke<string>("prepare_database");
-    showMessage("Baza gotowa.");
+    showMessage(t("Database ready."));
     $("log").textContent = out;
   } catch (e) {
     showMessage(String(e), true);
@@ -183,17 +184,20 @@ function showUpdateMessage(text: string, isError = false) {
 }
 
 btnUpdateCheck.addEventListener("click", async () => {
-  showUpdateMessage("Sprawdzanie…");
+  showUpdateMessage(t("Checking…"));
   btnUpdateCheck.disabled = true;
   btnUpdateApply.classList.add("hidden");
   try {
     const info = await invoke<UpdateInfo>("update_check");
-    updCurrent.textContent = `Zainstalowana: ${info.current} · Najnowsza: ${info.latest}`;
+    updCurrent.textContent = t("Installed: {current} · Latest: {latest}", {
+      current: info.current,
+      latest: info.latest,
+    });
     if (info.available) {
-      showUpdateMessage(`Dostępna aktualizacja: ${info.name}`);
+      showUpdateMessage(t("Update available: {name}", { name: info.name }));
       btnUpdateApply.classList.remove("hidden");
     } else {
-      showUpdateMessage("Masz najnowszą wersję.");
+      showUpdateMessage(t("You have the latest version."));
     }
   } catch (e) {
     showUpdateMessage(String(e), true);
@@ -203,7 +207,7 @@ btnUpdateCheck.addEventListener("click", async () => {
 });
 
 btnUpdateApply.addEventListener("click", async () => {
-  if (!confirm("Zainstalować aktualizację? Serwer zostanie na chwilę zatrzymany.")) return;
+  if (!confirm(t("Install the update? The server will be stopped for a moment."))) return;
   btnUpdateApply.disabled = true;
   btnUpdateCheck.disabled = true;
   updProgressWrap.classList.remove("hidden");
@@ -232,7 +236,7 @@ $<HTMLFormElement>("config-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await invoke("save_config", { config: readForm() });
-    showMessage("Ustawienia zapisane.");
+    showMessage(t("Settings saved."));
   } catch (err) {
     showMessage(String(err), true);
   }
@@ -245,22 +249,31 @@ async function autoDetect(): Promise<DetectedEnv> {
   if (d.backend_dir) $<HTMLInputElement>("cfg-backend").value = d.backend_dir;
   if (!d.php_binary) {
     showMessage(
-      "Nie znaleziono PHP ≥ 8.2 w systemie. Zainstaluj PHP albo wpisz ścieżkę do binarki ręcznie.",
+      t("PHP ≥ 8.2 was not found on this system. Install PHP or enter the path to the binary manually."),
       true,
     );
   } else if (!d.backend_dir) {
     showMessage(
-      `Wykryto PHP ${d.php_version} (${d.php_binary}), ale nie znaleziono katalogu backendu OpenMES - wskaż go ręcznie.`,
+      t(
+        "Detected PHP {version} ({binary}), but the OpenMES backend directory was not found - point to it manually.",
+        { version: d.php_version ?? "", binary: d.php_binary },
+      ),
       true,
     );
   } else {
-    showMessage(`Wykryto PHP ${d.php_version} (${d.php_binary}) i backend: ${d.backend_dir}`);
+    showMessage(
+      t("Detected PHP {version} ({binary}) and backend: {dir}", {
+        version: d.php_version ?? "",
+        binary: d.php_binary,
+        dir: d.backend_dir,
+      }),
+    );
   }
   return d;
 }
 
 $<HTMLButtonElement>("btn-detect").addEventListener("click", async () => {
-  showMessage("Wykrywanie środowiska…");
+  showMessage(t("Detecting the environment…"));
   await autoDetect();
 });
 
@@ -273,26 +286,28 @@ function humanizeError(raw: string): { title: string; msg: string } {
   const r = raw.toLowerCase();
   if (r.includes("connection refused") || r.includes("could not connect") || r.includes("could not translate")) {
     return {
-      title: "Brak połączenia z bazą danych",
-      msg: "Serwer bazy danych nie odpowiada pod podanym adresem. Sprawdź, czy serwer jest włączony i dostępny w sieci, albo wybierz bazę lokalną na tym komputerze.",
+      title: t("No connection to the database"),
+      msg: t(
+        "The database server does not respond at the given address. Check that the server is on and reachable on the network, or choose the local database on this computer.",
+      ),
     };
   }
   if (r.includes("password") || r.includes("authentication")) {
     return {
-      title: "Błędne dane logowania do bazy",
-      msg: "Nazwa użytkownika lub hasło do bazy danych są nieprawidłowe. Popraw je w ustawieniach bazy.",
+      title: t("Wrong database credentials"),
+      msg: t("The database username or password is incorrect. Correct them in the database settings."),
     };
   }
   if (r.includes("does not exist") || r.includes("unknown database")) {
     return {
-      title: "Baza danych nie istnieje",
-      msg: "Podana baza danych nie istnieje na serwerze. Sprawdź nazwę bazy w ustawieniach.",
+      title: t("The database does not exist"),
+      msg: t("The given database does not exist on the server. Check the database name in the settings."),
     };
   }
-  if (r.includes("nie odpowiada")) {
-    return { title: "Serwer nie wystartował", msg: raw };
+  if (raw === t("The server does not respond - startup timed out.")) {
+    return { title: t("The server did not start"), msg: raw };
   }
-  return { title: "Nie udało się uruchomić OpenMES", msg: raw };
+  return { title: t("Could not start OpenMES"), msg: raw };
 }
 
 /// Ekran błędu startu z konkretnymi akcjami - nigdy nie zostawiamy użytkownika
@@ -330,7 +345,7 @@ function applyFoundServer() {
 }
 
 async function scanAndFillDbForm() {
-  $("db-scan-status").textContent = "Szukam bazy danych w sieci lokalnej…";
+  $("db-scan-status").textContent = t("Searching for a database on the local network…");
   show("db-scan-spinner", true);
   $("db-remote-form").classList.add("hidden");
   const found = await invoke<string[]>("scan_for_database");
@@ -340,8 +355,10 @@ async function scanAndFillDbForm() {
   sel.innerHTML = "";
   const selLabel = sel.closest("label")!;
   if (found.length) {
-    $("db-scan-status").textContent =
-      `Znaleziono serwer(y) bazy danych (${found.length}) - wybierz i podaj dane logowania:`;
+    $("db-scan-status").textContent = t(
+      "Found {count} database server(s) - choose one and enter the credentials:",
+      { count: found.length },
+    );
     for (const f of found) {
       const o = document.createElement("option");
       o.value = f;
@@ -352,8 +369,9 @@ async function scanAndFillDbForm() {
     sel.onchange = applyFoundServer;
     applyFoundServer();
   } else {
-    $("db-scan-status").textContent =
-      "Nie znaleziono bazy danych w sieci lokalnej. Podaj dane połączenia ręcznie:";
+    $("db-scan-status").textContent = t(
+      "No database found on the local network. Enter the connection details manually:",
+    );
     selLabel.classList.add("hidden");
   }
 }
@@ -410,12 +428,12 @@ function ensureDbMode(cfg: ServerConfig): Promise<void> {
         db_password: $<HTMLInputElement>("db-password").value,
       };
       msg.classList.remove("error");
-      msg.textContent = "Sprawdzam połączenie…";
+      msg.textContent = t("Checking the connection…");
       try {
         await invoke("test_db_connection", { config: candidate });
       } catch (err) {
         msg.classList.add("error");
-        msg.textContent = `Nie udało się połączyć: ${err}`;
+        msg.textContent = t("Could not connect: {error}", { error: String(err) });
         return;
       }
       Object.assign(cfg, candidate);
@@ -429,7 +447,7 @@ function ensureDbMode(cfg: ServerConfig): Promise<void> {
 
 /// Tryb główny: wszystko w tle, użytkownik ma zobaczyć tylko OpenMES.
 async function bootFlow() {
-  setSplash("Sprawdzanie środowiska…");
+  setSplash(t("Checking the environment…"));
 
   // Samodzielny bootstrap: wbudowany backend + PHP (systemowy albo pobrany).
   // Użytkownik nigdy nie wskazuje ścieżek ręcznie.
@@ -448,7 +466,7 @@ async function bootFlow() {
 
   const st = await invoke<ServerStatus>("server_status");
   if (!st.running) {
-    setSplash("Uruchamianie OpenMES… (pierwszy start przygotowuje bazę i może chwilę potrwać)");
+    setSplash(t("Starting OpenMES… (the first start prepares the database and may take a while)"));
     try {
       await invoke("start_server");
     } catch (e) {
@@ -457,12 +475,12 @@ async function bootFlow() {
     }
   }
 
-  setSplash("Łączenie z serwerem…");
+  setSplash(t("Connecting to the server…"));
   if (await waitUntilReady(90_000)) {
     show("boot-error", false);
     await invoke("navigate_main");
   } else {
-    bootError("Serwer nie odpowiada - uruchomienie przekroczyło limit czasu.");
+    bootError(t("The server does not respond - startup timed out."));
   }
 }
 
@@ -471,7 +489,7 @@ async function retryBoot() {
   ["boot-error", "db-choice", "db-remote", "panel"].forEach((id) => show(id, false));
   document.body.classList.remove("show-panel");
   show("splash", true);
-  setSplash("Uruchamianie…");
+  setSplash(t("Starting…"));
   try {
     await invoke("stop_server");
   } catch {
@@ -507,6 +525,13 @@ function wireBootErrorActions() {
 }
 
 async function init() {
+  translateDocument();
+  // The Rust side translates its own messages (errors, progress, tray menu).
+  try {
+    await invoke("set_locale", { locale });
+  } catch {
+    /* older shell without the command - its messages stay untranslated */
+  }
   if (isSettingsWindow) {
     document.body.classList.add("show-panel", "hide-splash");
     const cfg = await invoke<ServerConfig>("get_config");

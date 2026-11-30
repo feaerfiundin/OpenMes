@@ -1,3 +1,6 @@
+mod i18n;
+
+use i18n::{t, tf};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::TcpStream;
@@ -7,7 +10,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
 
 // ── Konfiguracja ─────────────────────────────────────────────────────────────
 
@@ -169,7 +172,12 @@ fn find_free_port(host: &str, preferred: u16) -> Result<u16, String> {
     let bind_host = if host == "0.0.0.0" { "0.0.0.0" } else { "127.0.0.1" };
     (preferred..preferred.saturating_add(50))
         .find(|p| std::net::TcpListener::bind((bind_host, *p)).is_ok())
-        .ok_or_else(|| format!("Brak wolnego portu w zakresie {preferred}–{}", preferred + 49))
+        .ok_or_else(|| {
+            tf(
+                "No free port in the range {from}–{to}",
+                &[("from", &preferred.to_string()), ("to", &(preferred + 49).to_string())],
+            )
+        })
 }
 
 fn lan_ips() -> Vec<String> {
@@ -340,7 +348,7 @@ fn ensure_postgres(app: &AppHandle, state: &ServerState) -> Result<u16, String> 
     }
 
     let bin = pg_bin_dir(app).ok_or_else(|| {
-        "Brak wbudowanego PostgreSQL (zasób pgsql/bin).".to_string()
+        t("The bundled PostgreSQL is missing (pgsql/bin resource).")
     })?;
     let data = data_dir(app);
     let pgdata = data.join("pgdata");
@@ -351,7 +359,7 @@ fn ensure_postgres(app: &AppHandle, state: &ServerState) -> Result<u16, String> 
     // initdb przy pierwszym uruchomieniu (trust na localhost — baza nie jest
     // wystawiana poza 127.0.0.1; do sieci idzie tylko serwer HTTP).
     if !pgdata.join("PG_VERSION").is_file() {
-        emit_progress(app, "Przygotowywanie bazy danych PostgreSQL (pierwsze uruchomienie)…");
+        emit_progress(app, &t("Preparing the PostgreSQL database (first start)…"));
         // Po nieudanym initdb katalog bywa niepusty — initdb by odmówił. Czyścimy.
         let _ = fs::remove_dir_all(&pgdata);
         fs::create_dir_all(&pgdata).map_err(|e| e.to_string())?;
@@ -367,15 +375,15 @@ fn ensure_postgres(app: &AppHandle, state: &ServerState) -> Result<u16, String> 
             .map_err(|e| format!("initdb: {e}"))?;
         let _ = fs::remove_file(&pwfile);
         if !out.status.success() {
-            return Err(format!(
-                "initdb nie powiódł się:\n{}",
-                String::from_utf8_lossy(&out.stderr)
+            return Err(tf(
+                "initdb failed:\n{output}",
+                &[("output", &String::from_utf8_lossy(&out.stderr))],
             ));
         }
     }
 
     let port = find_free_port("127.0.0.1", 5433)?;
-    emit_progress(app, "Uruchamianie bazy danych…");
+    emit_progress(app, &t("Starting the database…"));
     let mut cmd = Command::new(bin.join(pg_exe("postgres")));
     cmd.arg("-D").arg(&pgdata)
         .arg("-p").arg(port.to_string())
@@ -386,7 +394,7 @@ fn ensure_postgres(app: &AppHandle, state: &ServerState) -> Result<u16, String> 
         .stderr(Stdio::from(
             fs::OpenOptions::new().create(true).append(true).open(&pg_log).map_err(|e| e.to_string())?,
         ));
-    let child = spawn_detached(cmd).map_err(|e| format!("Nie udało się uruchomić Postgresa: {e}"))?;
+    let child = spawn_detached(cmd).map_err(|e| tf("Could not start PostgreSQL: {error}", &[("error", &e.to_string())]))?;
     *state.pg_child.lock().unwrap() = Some(child);
 
     // Czekaj aż przyjmuje połączenia.
@@ -404,7 +412,7 @@ fn ensure_postgres(app: &AppHandle, state: &ServerState) -> Result<u16, String> 
         std::thread::sleep(Duration::from_millis(500));
     }
     if !ready {
-        return Err("PostgreSQL nie wystartował (timeout).".into());
+        return Err(t("PostgreSQL did not start (timeout)."));
     }
 
     // Baza `postgres` istnieje od initdb — nie trzeba jej tworzyć.
@@ -429,9 +437,9 @@ fn stop_postgres(app: &AppHandle, state: &ServerState) {
 fn base_command(app: &AppHandle, cfg: &ServerConfig, pg_port: Option<u16>) -> Result<Command, String> {
     let backend = PathBuf::from(&cfg.backend_dir);
     if !backend.join("artisan").is_file() {
-        return Err(format!(
-            "Nie znaleziono pliku artisan w {} — wskaż katalog backendu Laravela.",
-            cfg.backend_dir
+        return Err(tf(
+            "The artisan file was not found in {dir} — point to the Laravel backend directory.",
+            &[("dir", &cfg.backend_dir)],
         ));
     }
 
@@ -543,7 +551,7 @@ fn do_start(app: &AppHandle, state: &ServerState) -> Result<(), String> {
     let mut guard = state.child.lock().unwrap();
     if let Some(child) = guard.as_mut() {
         if child.try_wait().map_err(|e| e.to_string())?.is_none() {
-            return Err("Serwer już działa.".into());
+            return Err(t("The server is already running."));
         }
     }
 
@@ -568,7 +576,7 @@ fn do_start(app: &AppHandle, state: &ServerState) -> Result<(), String> {
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
 
-    let child = spawn_detached(cmd).map_err(|e| format!("Nie udało się uruchomić PHP: {e}"))?;
+    let child = spawn_detached(cmd).map_err(|e| tf("Could not run PHP: {error}", &[("error", &e.to_string())]))?;
     *guard = Some(child);
     *state.port.lock().unwrap() = Some(port);
     Ok(())
@@ -663,9 +671,9 @@ async fn test_db_connection(app: AppHandle, config: ServerConfig) -> Result<Stri
     let out = Command::new(&cfg_php)
         .args(["-r", code, "--", &dsn, &config.db_username, &config.db_password])
         .output()
-        .map_err(|e| format!("Nie udało się uruchomić PHP: {e}"))?;
+        .map_err(|e| tf("Could not run PHP: {error}", &[("error", &e.to_string())]))?;
     if out.status.success() {
-        Ok("Połączenie działa.".into())
+        Ok(t("The connection works."))
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
@@ -706,8 +714,8 @@ fn resolve_backend(app: &AppHandle) -> Result<String, String> {
     if let Ok(res) = app.path().resource_dir().map(deverbatim) {
         let bundled = res.join("backend");
         if bundled.join("artisan").is_file() {
-            emit_progress(app, "Rozpakowywanie OpenMES (pierwsze uruchomienie)…");
-            copy_dir(&bundled, &target).map_err(|e| format!("Kopiowanie backendu: {e}"))?;
+            emit_progress(app, &t("Unpacking OpenMES (first start)…"));
+            copy_dir(&bundled, &target).map_err(|e| tf("Copying the backend: {error}", &[("error", &e.to_string())]))?;
             return Ok(target.to_string_lossy().into_owned());
         }
     }
@@ -718,7 +726,7 @@ fn resolve_backend(app: &AppHandle) -> Result<String, String> {
         return Ok(cfg.backend_dir);
     }
     find_backend(app).ok_or_else(|| {
-        "Nie znaleziono backendu OpenMES (brak wbudowanego zasobu).".to_string()
+        t("The OpenMES backend was not found (bundled resource missing).")
     })
 }
 
@@ -774,7 +782,7 @@ fn php_download_url() -> Result<(&'static str, &'static str), String> {
         ));
     }
     #[allow(unreachable_code)]
-    Err("Brak statycznego builda PHP dla tej platformy.".to_string())
+    Err(t("No static PHP build for this platform."))
 }
 
 /// Pobiera i rozpakowuje przenośny PHP do katalogu danych aplikacji.
@@ -792,7 +800,7 @@ fn download_php(app: &AppHandle) -> Result<String, String> {
         return Ok(php_path.to_string_lossy().into_owned());
     }
 
-    emit_progress(app, "Pobieranie PHP (jednorazowo, ~30 MB)…");
+    emit_progress(app, &t("Downloading PHP (one time, ~30 MB)…"));
     let archive = runtime.join(if format == "zip" { "php.zip" } else { "php.tgz" });
 
     // Pobieranie systemowym narzędziem (bez ciężkich zależności HTTP).
@@ -816,11 +824,11 @@ fn download_php(app: &AppHandle) -> Result<String, String> {
 
     match dl {
         Ok(s) if s.success() => {}
-        Ok(_) => return Err("Pobieranie PHP nie powiodło się.".into()),
-        Err(e) => return Err(format!("Pobieranie PHP: {e}")),
+        Ok(_) => return Err(t("Downloading PHP failed.")),
+        Err(e) => return Err(tf("Downloading PHP: {error}", &[("error", &e.to_string())])),
     }
 
-    emit_progress(app, "Instalowanie PHP…");
+    emit_progress(app, &t("Installing PHP…"));
     if format == "zip" {
         #[cfg(windows)]
         {
@@ -837,7 +845,7 @@ fn download_php(app: &AppHandle) -> Result<String, String> {
                 .status()
                 .map_err(|e| e.to_string())?;
             if !st.success() {
-                return Err("Rozpakowanie PHP nie powiodło się.".into());
+                return Err(t("Unpacking PHP failed."));
             }
             // php.ini z włączonymi rozszerzeniami wymaganymi przez OpenMES.
             let ini = "extension_dir=ext\n\
@@ -856,7 +864,7 @@ fn download_php(app: &AppHandle) -> Result<String, String> {
             .status()
             .map_err(|e| e.to_string())?;
         if !st.success() {
-            return Err("Rozpakowanie PHP nie powiodło się.".into());
+            return Err(t("Unpacking PHP failed."));
         }
         #[cfg(unix)]
         {
@@ -869,7 +877,7 @@ fn download_php(app: &AppHandle) -> Result<String, String> {
     if php_path.is_file() {
         Ok(php_path.to_string_lossy().into_owned())
     } else {
-        Err("PHP pobrane, ale nie znaleziono binarki po rozpakowaniu.".into())
+        Err(t("PHP was downloaded, but the binary was not found after unpacking."))
     }
 }
 
@@ -878,7 +886,7 @@ fn download_php(app: &AppHandle) -> Result<String, String> {
 /// ręcznego wskazywania ścieżek przez użytkownika.
 #[tauri::command]
 async fn ensure_runtime(app: AppHandle) -> Result<ServerConfig, String> {
-    emit_progress(&app, "Sprawdzanie środowiska…");
+    emit_progress(&app, &t("Checking the environment…"));
     let mut cfg = load_config(&app);
 
     cfg.backend_dir = resolve_backend(&app)?;
@@ -893,7 +901,7 @@ async fn ensure_runtime(app: AppHandle) -> Result<ServerConfig, String> {
         },
     };
     if php_version_ok(&php).is_none() {
-        return Err("PHP nie działa lub jest w wersji < 8.2.".into());
+        return Err(t("PHP does not work or is older than 8.2."));
     }
     cfg.php_binary = php;
 
@@ -1018,13 +1026,13 @@ fn navigate_main(app: AppHandle, state: State<ServerState>) -> Result<(), String
         .port
         .lock()
         .unwrap()
-        .ok_or("Serwer nie działa.".to_string())?;
+        .ok_or_else(|| t("The server is not running."))?;
     let url: tauri::Url = format!("http://127.0.0.1:{port}")
         .parse()
         .map_err(|e| format!("{e}"))?;
     let win = app
         .get_webview_window("main")
-        .ok_or("Brak okna głównego.".to_string())?;
+        .ok_or_else(|| t("The main window is missing."))?;
     win.navigate(url).map_err(|e| e.to_string())?;
     let _ = win.show();
     let _ = win.set_focus();
@@ -1042,7 +1050,7 @@ fn open_settings_window(app: &AppHandle) {
         "settings",
         tauri::WebviewUrl::App("index.html".into()),
     )
-    .title("OpenMES Desktop — ustawienia")
+    .title(t("OpenMES Desktop — settings"))
     .inner_size(940.0, 700.0)
     .build();
 }
@@ -1103,7 +1111,7 @@ fn resolve_php(app: &AppHandle) -> Result<String, String> {
     }
     find_php()
         .map(|(p, _)| p)
-        .ok_or_else(|| "Nie znaleziono PHP.".to_string())
+        .ok_or_else(|| t("PHP was not found."))
 }
 
 /// Pulls the `'current' => 'vX.Y.Z'` literal out of a Laravel `config/version.php`.
@@ -1142,7 +1150,7 @@ fn php_http_get(php: &str, url: &str) -> Result<String, String> {
     let out = Command::new(php)
         .args(["-r", code, "--", url])
         .output()
-        .map_err(|e| format!("Nie udało się uruchomić PHP: {e}"))?;
+        .map_err(|e| tf("Could not run PHP: {error}", &[("error", &e.to_string())]))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
     } else {
@@ -1157,7 +1165,7 @@ fn php_download(php: &str, url: &str, dest: &Path) -> Result<String, String> {
     let out = Command::new(php)
         .args(["-r", code, "--", url, &dest.to_string_lossy()])
         .output()
-        .map_err(|e| format!("Nie udało się uruchomić PHP: {e}"))?;
+        .map_err(|e| tf("Could not run PHP: {error}", &[("error", &e.to_string())]))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -1177,7 +1185,7 @@ fn php_extract(php: &str, zip: &Path, dest: &Path) -> Result<(), String> {
             &dest.to_string_lossy(),
         ])
         .output()
-        .map_err(|e| format!("Nie udało się uruchomić PHP: {e}"))?;
+        .map_err(|e| tf("Could not run PHP: {error}", &[("error", &e.to_string())]))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -1317,7 +1325,9 @@ async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
     let php = resolve_php(&app)?;
     let body = php_http_get(&php, &update_check_url())?;
     let json: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|e| format!("Nieprawidłowa odpowiedź serwera aktualizacji: {e}"))?;
+        .map_err(|e| {
+            tf("Invalid response from the update server: {error}", &[("error", &e.to_string())])
+        })?;
     let current = installed_version(&app);
     let latest = json
         .get("version")
@@ -1354,22 +1364,26 @@ async fn update_apply(app: AppHandle, state: State<'_, ServerState>) -> Result<S
 fn run_update_apply(app: AppHandle, state: &ServerState) -> Result<String, String> {
     let php = resolve_php(&app)?;
 
-    emit_update(&app, "checking", "Sprawdzanie aktualizacji…", 2);
+    emit_update(&app, "checking", &t("Checking for updates…"), 2);
     let body = php_http_get(&php, &update_check_url())?;
     let json: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|e| format!("Nieprawidłowa odpowiedź serwera aktualizacji: {e}"))?;
+        .map_err(|e| {
+            tf("Invalid response from the update server: {error}", &[("error", &e.to_string())])
+        })?;
     let latest = json
         .get("version")
         .and_then(|v| v.as_str())
-        .ok_or("Brak numeru wersji w odpowiedzi serwera.")?
+        .ok_or_else(|| t("The server response has no version number."))?
         .to_string();
     let current = installed_version(&app);
     if !version_gt(&latest, &current) {
-        emit_update(&app, "uptodate", "Masz już najnowszą wersję.", 100);
-        return Ok(format!("Już aktualne ({current})."));
+        emit_update(&app, "uptodate", &t("You already have the latest version."), 100);
+        return Ok(tf("Already up to date ({version}).", &[("version", &current)]));
     }
     let zip_url = pick_zip_url(&json)
-        .ok_or("Serwer aktualizacji nie wskazał paczki self-contained (openmmes-*.zip).")?;
+        .ok_or_else(|| {
+            t("The update server did not offer a self-contained package (openmmes-*.zip).")
+        })?;
     let expected_sha = pick_sha256(&json);
 
     let data = data_dir(&app);
@@ -1381,11 +1395,10 @@ fn run_update_apply(app: AppHandle, state: &ServerState) -> Result<String, Strin
     // wrong and destructive. Production always serves the managed copy.
     let served = load_config(&app).backend_dir;
     if served != target.to_string_lossy() {
-        emit_update(&app, "failed", "Aktualizacja pominięta (nie-zarządzany backend).", 100);
-        return Err(format!(
-            "Aktualizacja w aplikacji dotyczy tylko zarządzanej kopii backendu ({}). \
-             Serwowany backend to „{served}” — zaktualizuj go ręcznie.",
-            target.display()
+        emit_update(&app, "failed", &t("Update skipped (unmanaged backend)."), 100);
+        return Err(tf(
+            "The in-app update only applies to the managed copy of the backend ({managed}). The served backend is “{served}” — update it manually.",
+            &[("managed", &target.display().to_string()), ("served", &served)],
         ));
     }
 
@@ -1394,35 +1407,42 @@ fn run_update_apply(app: AppHandle, state: &ServerState) -> Result<String, Strin
     fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let zip_path = tmp.join("update.zip");
 
-    emit_update(&app, "downloading", &format!("Pobieranie {latest}…"), 15);
+    emit_update(
+        &app,
+        "downloading",
+        &tf("Downloading {version}…", &[("version", &latest)]),
+        15,
+    );
     let got_sha = php_download(&php, &zip_url, &zip_path).map_err(|e| {
         let _ = fs::remove_dir_all(&tmp);
-        format!("Pobieranie nie powiodło się: {e}")
+        tf("Download failed: {error}", &[("error", &e.to_string())])
     })?;
 
     if let Some(exp) = &expected_sha {
-        emit_update(&app, "verifying", "Weryfikacja sumy kontrolnej…", 40);
+        emit_update(&app, "verifying", &t("Verifying the checksum…"), 40);
         if &got_sha.to_lowercase() != exp {
             let _ = fs::remove_dir_all(&tmp);
-            emit_update(&app, "failed", "Suma kontrolna się nie zgadza.", 100);
-            return Err("Suma kontrolna pobranej paczki się nie zgadza — aktualizację przerwano.".into());
+            emit_update(&app, "failed", &t("The checksum does not match."), 100);
+            return Err(t(
+                "The checksum of the downloaded package does not match — the update was aborted.",
+            ));
         }
     }
 
-    emit_update(&app, "extracting", "Rozpakowywanie…", 55);
+    emit_update(&app, "extracting", &t("Unpacking…"), 55);
     let extract_dir = tmp.join("extract");
     fs::create_dir_all(&extract_dir).map_err(|e| e.to_string())?;
     php_extract(&php, &zip_path, &extract_dir).map_err(|e| {
         let _ = fs::remove_dir_all(&tmp);
-        format!("Rozpakowywanie nie powiodło się: {e}")
+        tf("Unpacking failed: {error}", &[("error", &e.to_string())])
     })?;
     let staged = find_artisan_dir(&extract_dir, 4).ok_or_else(|| {
         let _ = fs::remove_dir_all(&tmp);
-        "W paczce aktualizacji nie znaleziono backendu (artisan).".to_string()
+        t("No backend (artisan) found in the update package.")
     })?;
 
     // Stop the server before touching the code directory.
-    emit_update(&app, "stopping", "Zatrzymywanie serwera…", 65);
+    emit_update(&app, "stopping", &t("Stopping the server…"), 65);
     do_stop(&app, &state);
 
     // Snapshot the SQLite DB before migrating: the migration runs on the live
@@ -1452,18 +1472,21 @@ fn run_update_apply(app: AppHandle, state: &ServerState) -> Result<String, Strin
     // Migrate the (external) DB with the NEW code before swapping. If it fails,
     // nothing has been swapped yet — restore the DB snapshot and bring the old
     // server back up.
-    emit_update(&app, "migrating", "Migracja bazy danych…", 75);
+    emit_update(&app, "migrating", &t("Migrating the database…"), 75);
     if let Err(e) = migrate_on(&app, &state, &staged) {
         restore_db(&db_snapshot);
         let _ = do_start(&app, &state);
         drop_snapshot(&db_snapshot);
         let _ = fs::remove_dir_all(&tmp);
-        emit_update(&app, "failed", "Migracja nie powiodła się — cofnięto.", 100);
-        return Err(format!("Migracja nie powiodła się, aktualizację cofnięto:\n{e}"));
+        emit_update(&app, "failed", &t("Migration failed — rolled back."), 100);
+        return Err(tf(
+            "Migration failed, the update was rolled back:\n{error}",
+            &[("error", &e.to_string())],
+        ));
     }
 
     // Atomic swap: current backend -> backup, staged -> current backend.
-    emit_update(&app, "installing", "Instalowanie nowej wersji…", 88);
+    emit_update(&app, "installing", &t("Installing the new version…"), 88);
     let backups = data.join("update-backups");
     let _ = fs::create_dir_all(&backups);
     let backup = backups.join(format!("backend-{current}-{}", std::process::id()));
@@ -1472,13 +1495,16 @@ fn run_update_apply(app: AppHandle, state: &ServerState) -> Result<String, Strin
         let _ = do_start(&app, &state);
         drop_snapshot(&db_snapshot);
         let _ = fs::remove_dir_all(&tmp);
-        emit_update(&app, "failed", "Instalacja nie powiodła się — cofnięto.", 100);
-        return Err(format!("Podmiana katalogu nie powiodła się, cofnięto:\n{e}"));
+        emit_update(&app, "failed", &t("Installation failed — rolled back."), 100);
+        return Err(tf(
+            "Replacing the directory failed, rolled back:\n{error}",
+            &[("error", &e.to_string())],
+        ));
     }
 
     // Start the new version; roll back code AND the DB snapshot on a failed boot
     // so the restored old code never runs against the migrated schema.
-    emit_update(&app, "starting", "Uruchamianie nowej wersji…", 95);
+    emit_update(&app, "starting", &t("Starting the new version…"), 95);
     if let Err(e) = do_start(&app, &state) {
         let _ = rollback_swap(&target, &backup);
         restore_db(&db_snapshot);
@@ -1488,19 +1514,41 @@ fn run_update_apply(app: AppHandle, state: &ServerState) -> Result<String, Strin
         emit_update(
             &app,
             "failed",
-            "Nowa wersja nie wstała — przywrócono poprzednią.",
+            &t("The new version did not start — the previous one was restored."),
             100,
         );
-        return Err(format!(
-            "Nowa wersja nie uruchomiła się, przywrócono poprzednią:\n{e}"
+        return Err(tf(
+            "The new version did not start, the previous one was restored:\n{error}",
+            &[("error", &e.to_string())],
         ));
     }
 
     drop_snapshot(&db_snapshot);
     let _ = fs::remove_dir_all(&tmp);
     prune_backups(&backups, 3);
-    emit_update(&app, "completed", &format!("Zaktualizowano do {latest}."), 100);
-    Ok(format!("Zaktualizowano do {latest}."))
+    let done = tf("Updated to {version}.", &[("version", &latest)]);
+    emit_update(&app, "completed", &done, 100);
+    Ok(done)
+}
+
+/// Tray menu in the current locale; rebuilt by `set_locale`.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let show = MenuItem::with_id(app, "show", t("Show OpenMES"), true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", t("Settings"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", t("Quit (stops the server)"), true, None::<&str>)?;
+    Menu::with_items(app, &[&show, &settings, &quit])
+}
+
+/// Called by the web UI with `navigator.language`, so messages and the tray
+/// follow the OS language also where the POSIX locale variables are unset.
+#[tauri::command]
+fn set_locale(app: AppHandle, locale: String) {
+    i18n::set(&locale);
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        if let Ok(menu) = tray_menu(&app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
 }
 
 // ── Aplikacja ────────────────────────────────────────────────────────────────
@@ -1529,21 +1577,14 @@ pub fn run() {
             read_server_log,
             navigate_main,
             update_check,
-            update_apply
+            update_apply,
+            set_locale
         ])
         .setup(|app| {
             // Tray: jedyne miejsce, z którego naprawdę wyłącza się aplikację
             // (i serwer). Zamknięcie okna tylko chowa panel.
-            let show = MenuItem::with_id(app, "show", "Pokaż OpenMES", true, None::<&str>)?;
-            let settings = MenuItem::with_id(app, "settings", "Ustawienia", true, None::<&str>)?;
-            let quit = MenuItem::with_id(
-                app,
-                "quit",
-                "Zakończ (zatrzymuje serwer)",
-                true,
-                None::<&str>,
-            )?;
-            let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
+            i18n::init_from_env();
+            let menu = tray_menu(app.handle())?;
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("OpenMES Desktop")
