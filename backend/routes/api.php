@@ -142,6 +142,14 @@ Route::prefix('v1/erp')->middleware(['module:erp', 'auth.apikey'])->group(functi
         ->where('workOrder', '.+')
         ->middleware(['scope:erp:orders:import', 'throttle:erp-import']);
 
+    // ERP → OpenMES: hold an order while the ERP cancels it, and release it.
+    Route::post('/work-orders/{workOrder}/hold', [\App\Http\Controllers\Api\V1\Erp\WorkOrderHoldController::class, 'hold'])
+        ->where('workOrder', '.+')
+        ->middleware(['scope:erp:orders:import', 'throttle:erp-import']);
+    Route::post('/work-orders/{workOrder}/release', [\App\Http\Controllers\Api\V1\Erp\WorkOrderHoldController::class, 'release'])
+        ->where('workOrder', '.+')
+        ->middleware(['scope:erp:orders:import', 'throttle:erp-import']);
+
     // OpenMES → ERP: production completion export + single-order state (by id,
     // or by number with `?by=order_no`).
     Route::get('/production/completions', [ProductionExportController::class, 'completions'])

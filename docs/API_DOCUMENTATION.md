@@ -2222,6 +2222,22 @@ other exports (`limit` 1–500, `cursor`, `meta.next_cursor`). Filters: `since`
 Send `Accept: application/json` on every call so validation errors come back as a
 JSON `422` instead of a redirect.
 
+#### Holding a work order while the ERP cancels it
+
+```
+POST /api/v1/erp/work-orders/{order}/hold?by=order_no     {"only_if_not_started": true, "reason": "..."}
+POST /api/v1/erp/work-orders/{order}/release?by=order_no
+```
+
+Scope `erp:orders:import`. A held order goes to `CHANGE_HOLD`, so no step or output
+can be recorded, and nothing but `release` or a cancellation moves it. `release`
+restores the previous status. `data.result` is `held`, `started` (nothing changed:
+`only_if_not_started` was asked and somebody has worked on it), `finished` (the order
+is already done, rejected or cancelled) or `released`.
+
+Cancelling a held order that has not started applies at once; one in production still
+becomes a change request, and stays on hold while a manager decides.
+
 #### Settling a work order: `?include=consumption,scrap,costs,operations`
 
 `GET /work-orders/{id}` and `GET /production/completions` accept an optional

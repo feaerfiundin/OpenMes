@@ -1296,6 +1296,7 @@
     "HID / Keyboard wedge": "HID / Keyboard wedge",
     "HOURS": "HOURS",
     "HR": "HR",
+    "This work order is on hold while the ERP cancels it.": "This work order is on hold while the ERP cancels it.",
     "HR COMMAND": "HR COMMAND",
     "HTTP methods allowed for cross-origin requests. Default: GET, POST (minimal).": "HTTP methods allowed for cross-origin requests. Default: GET, POST (minimal).",
     "Handover notes (optional)": "Handover notes (optional)",

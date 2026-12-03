@@ -80,6 +80,11 @@ class ErpWorkOrderControlService
         return DB::transaction(function () use ($workOrder, $apiKey, $reason) {
             $locked = WorkOrder::whereKey($workOrder->getKey())->lockForUpdate()->firstOrFail();
 
+            // A held order is judged by where it was when the ERP held it.
+            if (ErpHoldService::isHeld($locked) && ! ErpHoldService::isStarted($locked)) {
+                ErpHoldService::lift($locked);
+            }
+
             if (self::isDirect($locked)) {
                 // The UI's own Cancel transition, so the status rules and the audit
                 // trail (Auditable on WorkOrder) are the same as a manual cancel.

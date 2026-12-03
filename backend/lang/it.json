@@ -1296,6 +1296,7 @@
     "HID / Keyboard wedge": "HID / Keyboard wedge",
     "HOURS": "ORE",
     "HR": "Personale",
+    "This work order is on hold while the ERP cancels it.": "Questo ordine di lavoro è bloccato mentre il gestionale lo annulla.",
     "HR COMMAND": "COMANDO RISORSE UMANE",
     "HTTP methods allowed for cross-origin requests. Default: GET, POST (minimal).": "Metodi HTTP consentiti per le richieste cross-origin. Predefinito: GET, POST (minimo).",
     "Handover notes (optional)": "Note di passaggio di consegne (opzionale)",

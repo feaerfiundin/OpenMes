@@ -2,6 +2,7 @@
 
 namespace App\Services\WorkOrder;
 
+use App\Services\Erp\ErpHoldService;
 use App\Enums\ChangeEffectivePoint;
 use App\Enums\ChangeRequestStatus;
 use App\Enums\ChangeRequestType;
@@ -449,6 +450,11 @@ class ChangeRequestService
         array $data,
     ): WorkOrderChangeRequest {
         $previous = ['status' => $workOrder->status];
+
+        // The ERP's own hold must not stand in the way of the cancellation it asked for.
+        if (ErpHoldService::isHeld($workOrder)) {
+            ErpHoldService::lift($workOrder);
+        }
 
         $result = WorkOrderService::applyTransition($workOrder, 'cancel');
 

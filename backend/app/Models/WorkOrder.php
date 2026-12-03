@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Erp\ErpHoldService;
 use App\Models\Concerns\HasCustomFields;
 use App\Models\Concerns\HasTenant;
 use App\Models\Concerns\SoftDeletesWithAudit;
@@ -26,6 +27,24 @@ class WorkOrder extends Model
      */
     protected static function booted(): void
     {
+        // An order the ERP holds while cancelling it stays as it is until the ERP
+        // releases it or the cancellation goes through (see ErpHoldService).
+        static::updating(function (self $workOrder): void {
+            $held = json_decode($workOrder->getRawOriginal('extra_data') ?? 'null', true)[ErpHoldService::KEY] ?? null;
+
+            if ($held === null || ErpHoldService::isLifting()) {
+                return;
+            }
+
+            if ($workOrder->isDirty('status')) {
+                throw new \DomainException(__('This work order is on hold while the ERP cancels it.'));
+            }
+
+            if (! ErpHoldService::isHeld($workOrder)) {
+                $workOrder->extra_data = array_merge($workOrder->extra_data ?? [], [ErpHoldService::KEY => $held]);
+            }
+        });
+
         static::saving(function (self $workOrder): void {
             if ($workOrder->exists && $workOrder->isDirty(['planned_start_at', 'planned_end_at'])
                 && $workOrder->planned_start_at && $workOrder->planned_end_at
