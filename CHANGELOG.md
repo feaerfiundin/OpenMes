@@ -7,6 +7,34 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-01
+
+### Security
+
+- **Employee time records can no longer be changed by any signed-in user.** The
+  employee-activity API (`/api/v1/employee-activities` and
+  `/api/v1/employee-activity-custom-types`) checked only that the caller was signed in,
+  so an operator could read, change, reassign and delete any employee's time records,
+  which feed payroll and the production cost report. It now goes through a policy:
+  - Admins and Supervisors read and manage every worker's records;
+  - anyone else reads only the records of the worker linked to their own account,
+    in the list, a single record and the team day view; they cannot create, change
+    or delete records;
+  - only an Admin changes the custom activity types.
+
+  Reported by nsqk.
+
+### Fixed
+
+- **Employee time record changes are audited.** Every create, change and delete is
+  written to the audit log with the user who made it and the values before and after.
+- **Employee time records validate against the caller's own tenant.** A worker, work
+  order or line from another tenant is rejected, and a custom activity type code only
+  has to be unique within the tenant. Validation moved into Form Requests, and a change
+  to only the start or the end of a record is checked against the stored other end.
+
+## [0.30.0] - 2026-11-30
+
 ### Added
 
 - **A module can set a shift for a group of lines (one plant's shifts).** A shift with a
@@ -571,6 +599,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   nothing on screen to fill in.
 
 ## [0.29.3] - 2026-11-18
+
+### Changed
+
+- **Anonymous usage reports are on by default for new installations.** The web
+  installer already showed the question with the box ticked; a Docker install, which
+  skips that installer, now records "on" at first start as well, unless
+  `OPENMES_TELEMETRY=false` is set. `install.sh` no longer asks: it installs with
+  reporting on and says so in its final summary, together with where to switch it off
+  (*Settings → System → Usage reporting*); `./install.sh --no-telemetry` installs with
+  it off. Existing installations keep their current setting — an upgrade never turns
+  reporting on. What is sent is unchanged: information about the software only, never
+  anything entered into OpenMES (see `docs/telemetry.md`).
 
 ### Fixed
 
